@@ -28,12 +28,20 @@
         font-family: "Outfit", sans-serif;
         user-select: none;
       }
-      body,
       #canvas-container,
       #mobile-controls {
         touch-action: none;
         -webkit-touch-callout: none;
         -webkit-user-select: none;
+      }
+      #inventory-modal,
+      #shop-modal,
+      #help-modal,
+      #emotion-modal,
+      #chat-messages,
+      #lobby-screen {
+        touch-action: pan-y;
+        -webkit-overflow-scrolling: touch;
       }
       .pixel-font {
         font-family: "Press Start 2P", monospace;
@@ -146,6 +154,14 @@
         image-rendering: pixelated;
       }
       @media (max-width: 950px) {
+        .mc-inv-slot {
+          width: 31px;
+          height: 31px;
+        }
+        .mc-inv-slot img {
+          width: 24px;
+          height: 24px;
+        }
         #hotbar-slots > div {
           width: 32px !important;
           height: 32px !important;
@@ -320,8 +336,8 @@
       <input id="stealth-chat-input" type="text" />
     </div>
 
-    <!-- 個人背包介面 (按 E 開啟) -->
-    <div id="inventory-modal" class="hidden fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[352px] max-w-[95vw] max-h-[90vh] overflow-y-auto bg-[#c6c6c6] border-4 border-t-[#fff] border-l-[#fff] border-r-[#555] border-b-[#555] p-3 z-50 pointer-events-auto shadow-[10px_10px_0_rgba(0,0,0,0.6)] select-none">
+    <!-- 個人背包介面 (按 E 開啟，手機可上下滑動操作快捷欄) -->
+    <div id="inventory-modal" class="hidden fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[392px] max-w-[95vw] max-h-[88vh] overflow-y-auto bg-[#c6c6c6] border-4 border-t-[#fff] border-l-[#fff] border-r-[#555] border-b-[#555] p-3 z-50 pointer-events-auto shadow-[10px_10px_0_rgba(0,0,0,0.6)] select-none">
       <div id="mobile-held-indicator" class="hidden mb-2 px-2 py-1 bg-[#8b8b8b] border border-[#373737] flex items-center justify-between text-[9px] pixel-font text-white">
         <span class="flex items-center gap-1.5">已選取: <img id="mobile-held-img" class="w-5 h-5" style="image-rendering:pixelated;" /><span id="mobile-held-count"></span></span>
         <span class="text-yellow-300">點擊目標格放置</span>
@@ -366,7 +382,11 @@
         <span class="pixel-font text-[8px] text-[#333] font-bold">主物品欄</span>
         <div id="main-inventory-grid" class="grid grid-cols-9 gap-1"></div>
       </div>
-      <button onclick="window.toggleInventory()" class="mc-shop-btn w-full bg-red-500 text-white text-[10px] py-1 border-white hover:bg-red-600">關閉背包 [E]</button>
+      <div class="flex flex-col gap-1 mb-2 pt-1.5 border-t-2 border-[#8b8b8b]">
+        <span class="pixel-font text-[8px] text-[#333] font-bold">快捷欄 (1-9)</span>
+        <div id="inv-hotbar-grid" class="grid grid-cols-9 gap-1"></div>
+      </div>
+      <button onclick="window.toggleInventory()" class="mc-shop-btn w-full bg-red-500 text-white text-[10px] py-1.5 border-white hover:bg-red-600">關閉背包 [E]</button>
     </div>
 
     <!-- 滑鼠拖曳抓取物品浮動層 -->
@@ -7147,6 +7167,23 @@ let localPlayer = P1;
           }
         }
 
+        const invHotbarGrid = document.getElementById("inv-hotbar-grid");
+        if (invHotbarGrid) {
+          invHotbarGrid.innerHTML = "";
+          for (let i = 0; i < 9; i++) {
+            const item = p.inventory[i];
+            const isActive = p.activeSlot === i;
+            invHotbarGrid.innerHTML += `
+              <div class="mc-inv-slot ${isActive ? 'outline outline-2 outline-yellow-300' : ''}"
+                   onmouseenter="window.setHoveredSlot(${i})"
+                   onmouseleave="window.clearHoveredSlot(${i})"
+                   onclick="window.handleSlotClick(${i})">
+                ${item ? `<img src="${getItemIcon(item)}" /><span class="absolute bottom-0.5 right-1 text-[9px] text-white font-bold drop-shadow-[1px_1px_0_#000]">${item.count > 1 ? item.count : ""}</span>` : ""}
+              </div>
+            `;
+          }
+        }
+
         renderMainHUDHotbar();
         updateArmorBar(p);
       }
@@ -7671,6 +7708,13 @@ let localPlayer = P1;
           lookPointerId = null;
           isHoldMining = false;
           hasMoved = false;
+
+          // ➕ 建議補充：重置第二指狀態與計時器
+          secondaryPointerId = null;
+          if (secondaryHoldTimer) {
+            clearTimeout(secondaryHoldTimer);
+            secondaryHoldTimer = null;
+          }
         };
 
         // 1. 左下獨立移動圓盤 (手指 / 電腦滑鼠皆可拖曳)
@@ -7720,11 +7764,36 @@ let localPlayer = P1;
           ky["Space"] = true;
         });
 
-        // 5. 空白處：點一下攻擊/互動/放方塊；長按啟動挖掘(啟動後滑動可邊動邊挖)；直接滑動轉視角
+        // --- 在變數宣告區下方加入這兩行 ---
+        let secondaryPointerId = null;
+        let secondaryHoldTimer = null;
+
+        // --- 替換 5. 空白處事件 ---
         lookArea.addEventListener("pointerdown", (e) => {
           if (e.pointerType === "mouse" && e.button !== 0) return;
-          if (localPlayer.isDead || localPlayer.shopOpen || localPlayer.inventoryOpen || localPlayer.emotionMenuOpen || isHelpOpen || isChatOpen) return;
+          if (localPlayer.isDead || localPlayer.shopOpen || localPlayer.inventoryOpen || localPlayer.emotionMenuOpen || isHelpOpen || isChatOpen || gO) return;
           e.preventDefault();
+
+          // ✨ 若已有手指在滑動轉視角，第二隻手指點擊空白處立刻觸發攻擊 / 放方塊！
+          if (lookPointerId !== null && e.pointerId !== lookPointerId) {
+            secondaryPointerId = e.pointerId;
+            handleMobileTapAction();
+
+            // 若手持機槍則持續開火，其他物品長按則支援持續挖掘
+            const held = localPlayer.inventory ? localPlayer.inventory[localPlayer.activeSlot] : null;
+            if (held && held.id === "minigun") {
+              isLMBDown = true;
+            } else {
+              if (secondaryHoldTimer) clearTimeout(secondaryHoldTimer);
+              secondaryHoldTimer = setTimeout(() => {
+                if (secondaryPointerId === e.pointerId) {
+                  isLMBDown = true;
+                }
+              }, 200);
+            }
+            return;
+          }
+
           if (lookPointerId === null) {
             lookPointerId = e.pointerId;
             touchStartX = lastLookX = e.clientX;
@@ -7744,39 +7813,9 @@ let localPlayer = P1;
           }
         });
 
-        window.addEventListener("pointermove", (e) => {
-          if (!isMobileMode) return;
+        /* window.addEventListener("pointermove", ...) 這段維持原樣不變 */
 
-          if (e.pointerId === joyPointerId) {
-            updateJoystick(e.clientX, e.clientY);
-          }
-
-          if (e.pointerId === lookPointerId) {
-            if (localPlayer.isDead || localPlayer.shopOpen || localPlayer.inventoryOpen || localPlayer.emotionMenuOpen || isHelpOpen || isChatOpen) return;
-            const totalMove = Math.hypot(e.clientX - touchStartX, e.clientY - touchStartY);
-
-            if (!isHoldMining && totalMove > 12) {
-              hasMoved = true;
-              if (holdMineTimer) {
-                clearTimeout(holdMineTimer);
-                holdMineTimer = null;
-              }
-            }
-
-            if (hasMoved || isHoldMining) {
-              const dx = e.clientX - lastLookX;
-              const dy = e.clientY - lastLookY;
-              const sens = e.pointerType === "mouse" ? 0.0035 : 0.005;
-              localPlayer.yaw -= dx * sens;
-              localPlayer.pitch = Math.max(-Math.PI / 2.05, Math.min(Math.PI / 2.05, localPlayer.pitch - dy * sens));
-              if (localPlayer.mesh) localPlayer.mesh.rotation.y = localPlayer.yaw;
-            }
-
-            lastLookX = e.clientX;
-            lastLookY = e.clientY;
-          }
-        });
-
+        // --- 替換 endPointer 函式 ---
         const endPointer = (e) => {
           if (e.pointerId === joyPointerId) {
             resetJoystick();
@@ -7785,6 +7824,18 @@ let localPlayer = P1;
             jumpPointerId = null;
             ky["Space"] = false;
           }
+          // 釋放第二指（攻擊/放置指）
+          if (e.pointerId === secondaryPointerId) {
+            secondaryPointerId = null;
+            if (secondaryHoldTimer) {
+              clearTimeout(secondaryHoldTimer);
+              secondaryHoldTimer = null;
+            }
+            if (!isHoldMining) {
+              stopMobileMining();
+            }
+          }
+          // 釋放第一指（視角指）
           if (e.pointerId === lookPointerId) {
             if (holdMineTimer) {
               clearTimeout(holdMineTimer);
