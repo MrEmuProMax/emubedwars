@@ -7813,7 +7813,35 @@ let localPlayer = P1;
           }
         });
 
-        /* window.addEventListener("pointermove", ...) 這段維持原樣不變 */
+        window.addEventListener("pointermove", (e) => {
+          // 1. 更新左下角移動搖桿
+          if (e.pointerId === joyPointerId) {
+            updateJoystick(e.clientX, e.clientY);
+          }
+
+          // 2. 更新空白處視角滑動（支援長按後邊滑邊挖）
+          if (e.pointerId === lookPointerId) {
+            if (localPlayer.isDead || localPlayer.shopOpen || localPlayer.inventoryOpen || localPlayer.emotionMenuOpen || isHelpOpen || isChatOpen || gO) return;
+
+            if (!hasMoved && Math.hypot(e.clientX - touchStartX, e.clientY - touchStartY) > 8) {
+              hasMoved = true;
+              if (!isHoldMining && holdMineTimer) {
+                clearTimeout(holdMineTimer);
+                holdMineTimer = null;
+              }
+            }
+
+            const dx = e.clientX - lastLookX;
+            const dy = e.clientY - lastLookY;
+            lastLookX = e.clientX;
+            lastLookY = e.clientY;
+
+            const sensitivity = 0.0045;
+            localPlayer.yaw -= dx * sensitivity;
+            localPlayer.pitch = Math.max(-Math.PI / 2.05, Math.min(Math.PI / 2.05, localPlayer.pitch - dy * sensitivity));
+            if (localPlayer.mesh) localPlayer.mesh.rotation.y = localPlayer.yaw;
+          }
+        });
 
         // --- 替換 endPointer 函式 ---
         const endPointer = (e) => {
