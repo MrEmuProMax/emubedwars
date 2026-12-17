@@ -1,9 +1,8 @@
-html
 <!doctype html>
 <html lang="zh-Hant">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 
     <title>床戰網頁版 Blocky BedWars 3D</title>
     <meta name="description" content="免費網頁版 3D 1V1 雙人連線方塊空島床戰！即開即玩，支援多種武器、團隊升級與即時連線對戰。" />
@@ -28,6 +27,13 @@ html
         background-color: #1a1a1a;
         font-family: "Outfit", sans-serif;
         user-select: none;
+      }
+      body,
+      #canvas-container,
+      #mobile-controls {
+        touch-action: none;
+        -webkit-touch-callout: none;
+        -webkit-user-select: none;
       }
       .pixel-font {
         font-family: "Press Start 2P", monospace;
@@ -139,11 +145,33 @@ html
         background-size: 64px 64px;
         image-rendering: pixelated;
       }
+      @media (max-width: 950px) {
+        #hotbar-slots > div {
+          width: 32px !important;
+          height: 32px !important;
+        }
+        #hotbar-slots img {
+          width: 22px !important;
+          height: 22px !important;
+        }
+        #player-hearts img {
+          width: 14px !important;
+          height: 14px !important;
+        }
+        #player-armor img {
+          width: 13px !important;
+          height: 13px !important;
+        }
+      }
     </style>
   </head>
   <body class="w-full h-full relative overflow-hidden bg-[#a5c9ff]">
     <!-- 3D 渲染畫布容器 -->
     <div id="canvas-container" class="absolute inset-0 w-full h-full z-0 cursor-crosshair"></div>
+
+    <!-- 失明狀態暗角視野遮罩 (僅能看見中心前方區域) -->
+    <div id="blindness-overlay" class="fixed inset-0 pointer-events-none z-[18] hidden"
+      style="background: radial-gradient(circle at center, rgba(0,0,0,0) 14%, rgba(0,0,0,0.78) 42%, rgba(0,0,0,0.98) 72%);"></div>
 
     <!-- 準心 (Crosshair) -->
     <div id="crosshair" class="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-4 h-4 pointer-events-none z-30 hidden items-center justify-center mix-blend-difference opacity-80 transition-transform duration-300">
@@ -164,49 +192,56 @@ html
     <div id="flash-effect" class="absolute inset-0 bg-rose-500/0 pointer-events-none transition-all duration-150 z-20"></div>
 
     <!-- 主遊戲 HUD OVERLAY -->
-    <div id="hud-container" class="absolute inset-0 w-full h-full pointer-events-none flex flex-col justify-between p-4 z-20 hidden">
-      <!-- 聊天室與輸入框 -->
-      <div id="roblox-chat-container" class="fixed top-28 left-4 w-80 max-w-[90vw] pointer-events-auto z-40 flex flex-col gap-1">
-        <div id="chat-messages" class="w-full max-h-44 overflow-y-auto bg-black/40 backdrop-blur-sm rounded p-2 flex flex-col gap-1 text-[11px] text-white font-sans transition-opacity duration-300">
-          <div class="text-yellow-300 font-bold">[系統] 歡迎來到空島對戰！按 [Enter] 打開聊天框發送訊息。</div>
-        </div>
-        <div id="chat-input-wrapper" class="w-full hidden">
-          <input id="chat-input" type="text" placeholder="按 Enter 發送訊息..."
-            class="w-full bg-black/80 border-2 border-white/60 text-white text-xs px-2.5 py-1.5 rounded focus:outline-none focus:border-yellow-400 font-sans" />
-        </div>
-      </div>
-
+    <div id="hud-container" class="absolute inset-0 w-full h-full pointer-events-none flex flex-col justify-between p-3 md:p-4 z-20 hidden">
       <!-- 頂部資訊列 -->
-      <div class="w-full flex justify-between items-start">
-        <div class="bg-black/70 border-2 border-white/20 p-3 rounded-lg backdrop-blur-md flex flex-col gap-1 pointer-events-auto">
-          <div class="flex items-center gap-4">
-            <div class="flex flex-col">
-              <span id="hud-my-team" class="pixel-font text-[10px] text-blue-400 font-bold drop-shadow-[1px_1px_0_#000]">我的隊伍: 藍隊 (EMU)</span>
-              <span id="hud-room-code" class="pixel-font text-[8px] text-gray-300">房號: ------</span>
+      <div class="w-full flex justify-between items-start gap-2">
+        <!-- 左上：隊伍資訊 + 聊天室按鈕 + 3秒彈跳訊息框 -->
+        <div class="flex flex-col items-start gap-2">
+          <div class="bg-black/70 border-2 border-white/20 p-2.5 md:p-3 rounded-lg backdrop-blur-md flex flex-col gap-1 pointer-events-auto">
+            <div class="flex items-center gap-3 md:gap-4">
+              <div class="flex flex-col">
+                <span id="hud-my-team" class="pixel-font text-[9px] md:text-[10px] text-blue-400 font-bold drop-shadow-[1px_1px_0_#000]">我的隊伍: 藍隊 (EMU)</span>
+                <span id="hud-room-code" class="pixel-font text-[8px] text-gray-300">房號: ------</span>
+              </div>
+              <div class="h-6 w-[1px] bg-white/20"></div>
+              <div class="flex flex-col">
+                <span class="pixel-font text-[8px] text-white">擊殺數: <span id="hud-kills" class="text-yellow-400 font-bold">0</span></span>
+                <span class="pixel-font text-[8px] text-white">延遲: <span id="hud-ping" class="text-green-400">0ms</span></span>
+              </div>
             </div>
-            <div class="h-6 w-[1px] bg-white/20"></div>
-            <div class="flex flex-col">
-              <span class="pixel-font text-[8px] text-white">擊殺數: <span id="hud-kills" class="text-yellow-400 font-bold">0</span></span>
-              <span class="pixel-font text-[8px] text-white">連線延遲: <span id="hud-ping" class="text-green-400">0ms</span></span>
+            <div class="flex gap-3 md:gap-4 mt-1 pt-1 border-t border-white/10 text-[8px] md:text-[9px] pixel-font">
+              <span id="hud-blue-bed" class="text-emerald-400 drop-shadow-[1px_1px_0_#000]">藍核心: 存活</span>
+              <span id="hud-orange-bed" class="text-emerald-400 drop-shadow-[1px_1px_0_#000]">橘核心: 存活</span>
             </div>
+            <div id="hud-traps" class="pixel-font text-[8px] text-yellow-300">我方陷阱: 0/3</div>
           </div>
-          <div class="flex gap-4 mt-1 pt-1 border-t border-white/10 text-[9px] pixel-font">
-            <span id="hud-blue-bed" class="text-emerald-400 drop-shadow-[1px_1px_0_#000]">藍核心: 存活</span>
-            <span id="hud-orange-bed" class="text-emerald-400 drop-shadow-[1px_1px_0_#000]">橘核心: 存活</span>
-          </div>
-          <div id="hud-traps" class="pixel-font text-[8px] text-yellow-300">我方陷阱: 0/3</div>
+
+          <!-- 左上角聊天室按鈕 -->
+          <button id="btn-open-chat" onclick="toggleChatInput(true, false)"
+            class="pointer-events-auto bg-black/70 hover:bg-black/90 border-2 border-white/30 hover:border-yellow-400 text-white px-2.5 py-1.5 rounded-lg backdrop-blur-md flex items-center gap-1.5 shadow-lg active:scale-95 transition">
+            <span class="text-xs">💬</span>
+            <span class="pixel-font text-[8px] md:text-[9px]">聊天室</span>
+          </button>
+
+          <!-- 有訊息時彈跳出的 3 秒提示框 (電腦和手機通用) -->
+          <div id="chat-toast" class="hidden w-64 md:w-80 bg-black/75 border border-white/25 rounded-lg p-2 backdrop-blur-sm flex flex-col gap-1 text-[10px] md:text-[11px] text-white font-sans shadow-xl transition-opacity duration-300 pointer-events-none"></div>
         </div>
 
-        <!-- 狀態增益效果列表 (BUFFS) -->
-        <div id="hud-effects" class="flex flex-col items-end gap-1.5 pointer-events-none text-right"></div>
+        <!-- 右上：操作說明按鈕 + 捷徑 + 狀態增益效果列表 (BUFFS) -->
+        <div class="flex flex-col items-end gap-2">
+          <div class="flex items-center gap-1.5 pointer-events-auto">
+            <button onclick="window.toggleEmotionMenu()" title="表情 [Z]" class="bg-black/70 hover:bg-black/90 border-2 border-white/30 text-white px-2 py-1.5 rounded-lg text-[10px] active:scale-95">😀</button>
+            <button onclick="localPlayer.cameraMode = (localPlayer.cameraMode + 1) % 3" title="切換視角 [X]" class="bg-black/70 hover:bg-black/90 border-2 border-white/30 text-white px-2 py-1.5 rounded-lg text-[10px] active:scale-95">🎥</button>
+            <button onclick="window.toggleHelpMenu()" class="bg-black/70 hover:bg-black/90 border-2 border-white/30 hover:border-yellow-400 text-white px-2.5 py-1.5 rounded-lg pixel-font text-[8px] md:text-[9px] active:scale-95">
+              ❓ 操作說明 [O]
+            </button>
+          </div>
+          <div id="hud-effects" class="flex flex-col items-end gap-1.5 pointer-events-none text-right"></div>
+        </div>
       </div>
 
-      <!-- 底部控制提示與快捷列 -->
+      <!-- 底部血量、護甲與快捷列 -->
       <div class="w-full flex flex-col items-center gap-1 pointer-events-none">
-        <div class="text-[8px] md:text-[9px] text-white/80 pixel-font text-center leading-tight drop-shadow-[1px_1px_0_#000] bg-black/50 px-3 py-1.5 rounded">
-          [O] 操作說明
-        </div>
-
         <div class="flex flex-col items-center gap-0.5">
           <div id="player-armor" class="flex items-center min-h-[16px]"></div>
           <div id="player-hearts" class="flex items-center min-h-[18px]"></div>
@@ -218,8 +253,79 @@ html
       </div>
     </div>
 
+    <!-- 手機觸控層 (選擇手機模式進入遊戲時顯示，支援手指觸控與電腦滑鼠) -->
+    <div id="mobile-controls" class="fixed inset-0 pointer-events-none hidden select-none">
+      <!-- 空白處偵測區：點按互動/攻擊/放方塊、長按挖掘、滑動轉視角 -->
+      <div id="touch-look-area" class="absolute inset-0 pointer-events-auto z-[15]"></div>
+
+      <!-- 左下角：獨立移動圓盤 (WASD) -->
+      <div class="fixed bottom-14 sm:bottom-3 left-3 w-28 h-28 pointer-events-none z-30 flex items-center justify-center">
+        <div id="mobile-joystick"
+          class="pointer-events-auto w-24 h-24 rounded-full bg-black/45 border-2 border-white/40 flex items-center justify-center shadow-inner">
+          <div id="mobile-joystick-knob" class="w-10 h-10 rounded-full bg-white/80 border-2 border-black/40 shadow-lg pointer-events-none"></div>
+        </div>
+      </div>
+
+      <!-- 右下角：獨立四向控制圓盤 (上Q / 下跳躍 / 左物品欄 / 右潛行) -->
+      <div class="fixed bottom-14 sm:bottom-2 right-2 w-44 h-44 rounded-full bg-black/30 border-2 border-white/25 pointer-events-none z-30 flex items-center justify-center shadow-lg">
+        <!-- 圓盤中心裝飾環 -->
+        <div class="w-11 h-11 rounded-full border border-white/20 bg-white/5 pointer-events-none"></div>
+
+        <!-- 圓盤上方：Q 丟棄 -->
+        <button id="btn-mobile-drop"
+          class="pointer-events-auto absolute top-1.5 left-1/2 -translate-x-1/2 w-12 h-9 rounded-full bg-black/70 border-2 border-white/50 text-white pixel-font text-[9px] active:scale-95 flex items-center justify-center shadow">
+          Q 丟
+        </button>
+
+        <!-- 圓盤左方：物品欄 (E) -->
+        <button id="btn-mobile-inv" onclick="window.toggleInventory()"
+          class="pointer-events-auto absolute left-1.5 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-black/70 border-2 border-white/50 text-white text-xs active:scale-95 flex flex-col items-center justify-center shadow leading-none">
+          <span>🎒</span>
+          <span class="text-[8px] mt-0.5 font-bold">背包</span>
+        </button>
+
+        <!-- 圓盤右方：潛行 (C) 切換開關 -->
+        <button id="btn-mobile-sneak"
+          class="pointer-events-auto absolute right-1.5 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-black/70 border-2 border-white/50 text-white text-[10px] font-bold active:scale-95 flex flex-col items-center justify-center shadow leading-none">
+          <span>蹲下</span>
+          <span class="text-[8px] opacity-80 mt-0.5">C</span>
+        </button>
+
+        <!-- 圓盤下方：跳躍 (Space) -->
+        <button id="btn-mobile-jump"
+          class="pointer-events-auto absolute bottom-1.5 left-1/2 -translate-x-1/2 w-14 h-10 rounded-full bg-emerald-600/85 border-2 border-white/65 text-white font-bold text-[10px] active:scale-95 flex items-center justify-center shadow">
+          跳躍
+        </button>
+      </div>
+    </div>
+
+    <!-- 聊天室彈出視窗 (點左上 💬 聊天室或按 Enter 開啟，可按 ✖ 關閉) -->
+    <div id="chat-modal" class="hidden fixed top-3 md:top-1/2 left-1/2 -translate-x-1/2 md:-translate-y-1/2 w-[360px] max-w-[92vw] bg-gray-900/95 border-4 border-white/50 rounded-lg p-3 z-50 pointer-events-auto shadow-[0_0_30px_rgba(0,0,0,0.8)] flex flex-col gap-2">
+      <div class="flex justify-between items-center border-b border-white/20 pb-2">
+        <span class="pixel-font text-xs text-yellow-400">💬 聊天室</span>
+        <button onclick="toggleChatInput(false)" class="bg-red-600 hover:bg-red-500 text-white font-bold text-xs px-2 py-0.5 rounded border border-white/40 active:scale-95">✖</button>
+      </div>
+      <div id="chat-messages" class="w-full h-32 md:h-48 overflow-y-auto bg-black/50 rounded p-2 flex flex-col gap-1 text-xs text-white font-sans">
+        <div class="text-yellow-300 font-bold">[系統] 歡迎來到空島對戰！點擊聊天室或按 [Enter] 發送訊息。</div>
+      </div>
+      <div class="flex gap-1.5">
+        <input id="chat-input" type="text" placeholder="輸入訊息或 /指令..."
+          class="flex-1 bg-black/80 border-2 border-white/50 text-white text-xs px-2.5 py-1.5 rounded focus:outline-none focus:border-yellow-400 font-sans" />
+        <button onclick="window.submitChatModal()" class="mc-btn text-[10px] py-1 px-3">發送</button>
+      </div>
+    </div>
+
+    <!-- 電腦版按 T 隱形指令輸入用 -->
+    <div id="stealth-chat-wrapper" class="fixed opacity-0 pointer-events-none -top-96 left-0">
+      <input id="stealth-chat-input" type="text" />
+    </div>
+
     <!-- 個人背包介面 (按 E 開啟) -->
-    <div id="inventory-modal" class="hidden fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[352px] bg-[#c6c6c6] border-4 border-t-[#fff] border-l-[#fff] border-r-[#555] border-b-[#555] p-3 z-50 pointer-events-auto shadow-[10px_10px_0_rgba(0,0,0,0.6)] select-none">
+    <div id="inventory-modal" class="hidden fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[352px] max-w-[95vw] max-h-[90vh] overflow-y-auto bg-[#c6c6c6] border-4 border-t-[#fff] border-l-[#fff] border-r-[#555] border-b-[#555] p-3 z-50 pointer-events-auto shadow-[10px_10px_0_rgba(0,0,0,0.6)] select-none">
+      <div id="mobile-held-indicator" class="hidden mb-2 px-2 py-1 bg-[#8b8b8b] border border-[#373737] flex items-center justify-between text-[9px] pixel-font text-white">
+        <span class="flex items-center gap-1.5">已選取: <img id="mobile-held-img" class="w-5 h-5" style="image-rendering:pixelated;" /><span id="mobile-held-count"></span></span>
+        <span class="text-yellow-300">點擊目標格放置</span>
+      </div>
       <div class="flex justify-between items-start mb-3">
         <div class="flex flex-col gap-1">
           <div id="armor-slot-0" class="mc-inv-slot" onclick="window.handleSlotClick(36)" title="頭盔"></div>
@@ -260,6 +366,7 @@ html
         <span class="pixel-font text-[8px] text-[#333] font-bold">主物品欄</span>
         <div id="main-inventory-grid" class="grid grid-cols-9 gap-1"></div>
       </div>
+      <button onclick="window.toggleInventory()" class="mc-shop-btn w-full bg-red-500 text-white text-[10px] py-1 border-white hover:bg-red-600">關閉背包 [E]</button>
     </div>
 
     <!-- 滑鼠拖曳抓取物品浮動層 -->
@@ -268,8 +375,8 @@ html
       <span id="floating-item-count" class="absolute bottom-0 right-0 text-[10px] text-white font-bold pixel-font drop-shadow-[1px_1px_0_#000]"></span>
     </div>
 
-    <!-- 村民商店 UI (B 鍵或右鍵金塊) -->
-    <div id="shop-modal" class="hidden absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 bg-[#c6c6c6] border-4 border-[#555] p-4 z-50 pointer-events-auto shadow-[10px_10px_0_rgba(0,0,0,0.6)] max-h-[85vh] overflow-y-auto">
+    <!-- 村民商店 UI (B 鍵或點金塊) -->
+    <div id="shop-modal" class="hidden absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 max-w-[92vw] bg-[#c6c6c6] border-4 border-[#555] p-4 z-50 pointer-events-auto shadow-[10px_10px_0_rgba(0,0,0,0.6)] max-h-[85vh] overflow-y-auto">
       <h2 class="pixel-font text-[13px] text-center mb-2 text-[#222]">村民商店</h2>
       <div class="flex justify-center gap-1.5 mb-3">
         <button id="tab-items" onclick="window.switchShopTab('items')" class="mc-tab-btn active-tab">物品購買</button>
@@ -281,19 +388,31 @@ html
     </div>
 
     <!-- 表情動作選單 UI (Z 鍵) -->
-    <div id="emotion-modal" class="hidden absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-72 bg-[#c6c6c6] border-4 border-[#555] p-4 z-50 pointer-events-auto shadow-[10px_10px_0_rgba(0,0,0,0.6)]">
+    <div id="emotion-modal" class="hidden absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-72 max-h-[85vh] overflow-y-auto bg-[#c6c6c6] border-4 border-[#555] p-4 z-50 pointer-events-auto shadow-[10px_10px_0_rgba(0,0,0,0.6)]">
       <h2 class="pixel-font text-[12px] text-center mb-2 border-b-2 border-[#555] pb-2 text-[#222]">動作表情選單</h2>
       <div class="flex flex-col gap-1.5" id="emotion-items-container"></div>
       <button onclick="window.toggleEmotionMenu()" class="mc-shop-btn w-full mt-4 bg-red-500 text-white text-[10px] py-1 border-white hover:bg-red-600">關閉 [Z]</button>
     </div>
 
-    <!-- 完整操作說明視窗 (按 O 開啟) -->
+    <!-- 完整操作說明視窗 (右上按鈕或按 O 開啟) -->
     <div id="help-modal" class="hidden fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[380px] max-w-[92vw] bg-[#c6c6c6] border-4 border-t-[#fff] border-l-[#fff] border-r-[#555] border-b-[#555] p-4 z-50 pointer-events-auto shadow-[10px_10px_0_rgba(0,0,0,0.6)] select-none max-h-[85vh] overflow-y-auto">
       <h2 class="pixel-font text-[13px] text-center mb-3 text-[#222] border-b-2 border-[#555] pb-2">操作指南 & 快捷鍵 [O]</h2>
 
       <div class="flex flex-col gap-2.5 text-[9px] pixel-font">
         <div class="bg-[#8b8b8b] p-2 border-2 border-[#373737] rounded">
-          <div class="text-yellow-300 font-bold mb-1">【基礎移動】</div>
+          <div class="text-yellow-200 font-bold mb-1">【手機觸控操作】</div>
+          <div class="text-white space-y-1 leading-relaxed">
+            <div><span class="text-yellow-200">[左下圓盤]</span> 移動角色 (WASD)</div>
+            <div><span class="text-yellow-200">[右下圓盤]</span> 上Q丟棄 / 下跳躍 / 左背包 / 右潛行</div>
+            <div><span class="text-yellow-200">[點空白處]</span> 攻擊 / 開商店 / 開關門 / 放方塊或用道具</div>
+            <div><span class="text-yellow-200">[潛行放方塊]</span> 對床、金塊、木門放方塊須先開潛行</div>
+            <div><span class="text-yellow-200">[長按空白處]</span> 連續挖掘方塊 (長按後滑動可邊動邊挖)</div>
+            <div><span class="text-yellow-200">[滑動空白處]</span> 旋轉視角 (手機模式也可使用電腦滑鼠點擊)</div>
+          </div>
+        </div>
+
+        <div class="bg-[#8b8b8b] p-2 border-2 border-[#373737] rounded">
+          <div class="text-yellow-300 font-bold mb-1">【電腦基礎移動】</div>
           <div class="text-white space-y-1 leading-relaxed">
             <div><span class="text-yellow-200">[WASD]</span> 移動角色</div>
             <div><span class="text-yellow-200">[Space]</span> 跳躍 (飛行時上升)</div>
@@ -302,7 +421,7 @@ html
         </div>
 
         <div class="bg-[#8b8b8b] p-2 border-2 border-[#373737] rounded">
-          <div class="text-red-300 font-bold mb-1">【戰鬥與互動】</div>
+          <div class="text-red-300 font-bold mb-1">【電腦戰鬥與互動】</div>
           <div class="text-white space-y-1 leading-relaxed">
             <div><span class="text-red-200">[滑鼠左鍵]</span> 揮擊 / 連續挖方塊</div>
             <div><span class="text-red-200">[滑鼠右鍵]</span> 放置方塊 / 吃金蘋果 / 投擲珍珠或火球 / 開關木門 / 點金塊開商店</div>
@@ -312,7 +431,7 @@ html
         <div class="bg-[#8b8b8b] p-2 border-2 border-[#373737] rounded">
           <div class="text-cyan-300 font-bold mb-1">【物品與背包】</div>
           <div class="text-white space-y-1 leading-relaxed">
-            <div><span class="text-cyan-200">[滾輪 / 1~9]</span> 切換 9 格快捷欄</div>
+            <div><span class="text-cyan-200">[滾輪 / 1~9 / 點擊]</span> 切換 9 格快捷欄</div>
             <div><span class="text-cyan-200">[E]</span> 開啟 36 格個人背包 (Shift+點擊快移)</div>
             <div><span class="text-cyan-200">[Q]</span> 丟棄 1 個道具 (<span class="text-cyan-200">[Ctrl+Q]</span> 丟整組)</div>
           </div>
@@ -324,10 +443,17 @@ html
             <div><span class="text-green-200">[B]</span> 基地村民商店</div>
             <div><span class="text-green-200">[Z]</span> 動作表情選單 (坐臥/旋轉/舞蹈)</div>
             <div><span class="text-green-200">[X]</span> 切換視角 (第1人稱 / 第3人稱背後 / 正面自拍)</div>
-            <div><span class="text-green-200">[Enter]</span> 打開/發送聊天訊息</div>
-            <div><span class="text-green-200">[O]</span> 開啟 / 關閉本說明視窗</div>
+            <div><span class="text-green-200">[Enter / 💬]</span> 打開聊天室彈窗 (可直接輸入 /指令)</div>
+            <div><span class="text-green-200">[O / ❓]</span> 開啟 / 關閉本說明視窗</div>
           </div>
         </div>
+      </div>
+
+      <div class="mt-3 pt-2 border-t border-[#555] flex items-center justify-between gap-2">
+        <span class="pixel-font text-[8px] text-[#222]">目前模式: <span id="help-current-mode" class="font-bold text-blue-800">電腦版 💻</span></span>
+        <button onclick="window.setControlMode(isMobileMode ? 'pc' : 'mobile')" class="mc-btn text-[8px] py-1 px-2.5 bg-amber-200 hover:bg-amber-100 text-amber-950">
+          🔄 切換電腦/手機
+        </button>
       </div>
 
       <button onclick="window.toggleHelpMenu()" class="mc-shop-btn w-full mt-3 bg-red-500 text-white text-[10px] py-1.5 border-white hover:bg-red-600">關閉說明 [O]</button>
@@ -345,9 +471,24 @@ html
       id="lobby-screen"
       class="lobby-bg absolute inset-0 z-50 overflow-y-auto flex flex-col items-center justify-center p-4 text-white pointer-events-auto"
     >
-      <!-- 1. 主選單視圖 (4 個主要功能按鈕) -->
+      <!-- 1. 主選單視圖 (模式選擇 + 4 個主要功能按鈕) -->
       <div id="home-menu-view" class="max-w-xl w-full p-6 md:p-8 bg-black/80 border-4 border-gray-600 shadow-[0_0_30px_#000] flex flex-col items-center space-y-4 text-center rounded-lg backdrop-blur-md">
         <h1 class="text-3xl md:text-5xl font-black pixel-font text-yellow-400 drop-shadow-[3px_3px_0_#000]">BED WARS 3D</h1>
+
+        <!-- 開局選擇操作模式 (電腦 / 手機) -->
+        <div class="w-full flex items-center justify-between gap-2 bg-gray-900/80 border border-white/20 p-2 rounded">
+          <span class="pixel-font text-[9px] text-gray-300 whitespace-nowrap">操作模式:</span>
+          <div class="grid grid-cols-2 gap-2 flex-1">
+            <button id="btn-mode-pc" onclick="window.setControlMode('pc')"
+              class="mc-btn py-1.5 px-2 text-[9px] bg-blue-300 text-blue-950 outline outline-2 outline-yellow-300 font-bold">
+              💻 電腦版
+            </button>
+            <button id="btn-mode-mobile" onclick="window.setControlMode('mobile')"
+              class="mc-btn py-1.5 px-2 text-[9px] bg-gray-400 text-gray-800 opacity-70">
+              📱 手機版
+            </button>
+          </div>
+        </div>
 
         <!-- 玩家暱稱設定 -->
         <div class="w-full flex items-center gap-2 bg-gray-900/80 border border-white/20 px-3 py-2 rounded">
@@ -486,7 +627,16 @@ html
     </div>
 
     <script>
+      const isHardwareTouch = (("ontouchstart" in window) || (navigator.maxTouchPoints > 0)) && window.matchMedia("(pointer: coarse)").matches;
+      let isMobileMode = isHardwareTouch;
+      try {
+        const savedMode = localStorage.getItem("bw_control_mode");
+        if (savedMode === "pc") isMobileMode = false;
+        else if (savedMode === "mobile") isMobileMode = true;
+      } catch (e) {}
+
       function safeLockPointer() {
+        if (isMobileMode) return;
         if (!renderer || !renderer.domElement) return;
         try {
           const req = renderer.domElement.requestPointerLock || renderer.domElement.mozRequestPointerLock;
@@ -495,6 +645,12 @@ html
           if (res && typeof res.catch === "function") {
             res.catch(() => {});
           }
+        } catch (e) {}
+      }
+
+      function safeExitPointerLock() {
+        try {
+          if (document.exitPointerLock) document.exitPointerLock();
         } catch (e) {}
       }
 
@@ -598,28 +754,64 @@ html
         return id;
       }
 
+      /* --- 聊天室彈窗、3 秒彈跳提示與指令系統 --- */
       let isChatOpen = false;
       let isStealthChat = false;
+      let chatToastTimer = null;
+      const chatToastList = [];
 
       function appendChatMessage(sender, text, color = "#ffffff") {
         const chatBox = document.getElementById("chat-messages");
-        if (!chatBox) return;
-        const msgEl = document.createElement("div");
-        msgEl.className = "leading-tight break-words";
+        if (chatBox) {
+          const msgEl = document.createElement("div");
+          msgEl.className = "leading-tight break-words";
 
-        const senderSpan = document.createElement("span");
-        senderSpan.style.color = color;
-        senderSpan.style.fontWeight = "bold";
-        senderSpan.textContent = `[${sender}]: `;
+          const senderSpan = document.createElement("span");
+          senderSpan.style.color = color;
+          senderSpan.style.fontWeight = "bold";
+          senderSpan.textContent = `[${sender}]: `;
 
-        const textSpan = document.createElement("span");
-        textSpan.className = "text-white";
-        textSpan.textContent = text;
+          const textSpan = document.createElement("span");
+          textSpan.className = "text-white";
+          textSpan.textContent = text;
 
-        msgEl.appendChild(senderSpan);
-        msgEl.appendChild(textSpan);
-        chatBox.appendChild(msgEl);
-        chatBox.scrollTop = chatBox.scrollHeight;
+          msgEl.appendChild(senderSpan);
+          msgEl.appendChild(textSpan);
+          chatBox.appendChild(msgEl);
+          chatBox.scrollTop = chatBox.scrollHeight;
+        }
+
+        const toastEl = document.getElementById("chat-toast");
+        if (toastEl) {
+          chatToastList.push({ sender, text, color });
+          if (chatToastList.length > 3) chatToastList.shift();
+
+          toastEl.innerHTML = "";
+          chatToastList.forEach((item) => {
+            const row = document.createElement("div");
+            row.className = "leading-tight break-words";
+            const sSpan = document.createElement("span");
+            sSpan.style.color = item.color;
+            sSpan.style.fontWeight = "bold";
+            sSpan.textContent = `[${item.sender}]: `;
+            const tSpan = document.createElement("span");
+            tSpan.textContent = item.text;
+            row.appendChild(sSpan);
+            row.appendChild(tSpan);
+            toastEl.appendChild(row);
+          });
+
+          toastEl.classList.remove("hidden");
+          toastEl.style.opacity = "1";
+
+          if (chatToastTimer) clearTimeout(chatToastTimer);
+          chatToastTimer = setTimeout(() => {
+            toastEl.style.opacity = "0";
+            setTimeout(() => {
+              if (toastEl.style.opacity === "0") toastEl.classList.add("hidden");
+            }, 300);
+          }, 3000);
+        }
       }
 
       function triggerCrosshairRotate() {
@@ -688,33 +880,59 @@ html
         }, 1);
       }
 
-      function toggleChatInput(open, stealth = false) {
-        const wrapper = document.getElementById("chat-input-wrapper");
+      window.submitChatModal = function () {
         const input = document.getElementById("chat-input");
-        if (!wrapper || !input) return;
+        if (!input) return;
+        const text = input.value.trim();
+        if (text.length > 0) {
+          if (text.startsWith("/")) {
+            handleCommand(text);
+          } else {
+            sendChatMessage(text);
+          }
+        }
+        input.value = "";
+      };
+
+      function toggleChatInput(open, stealth = false) {
+        const modal = document.getElementById("chat-modal");
+        const chatInput = document.getElementById("chat-input");
+        const stealthInput = document.getElementById("stealth-chat-input");
+        if (!modal || !chatInput) return;
 
         isChatOpen = open;
         isStealthChat = stealth;
 
         if (open) {
           for (let k in ky) ky[k] = false;
-          wrapper.classList.remove("hidden");
+          safeExitPointerLock();
+
           if (stealth) {
-            wrapper.style.opacity = "0";
-            wrapper.style.pointerEvents = "none";
+            modal.classList.add("hidden");
+            if (stealthInput) {
+              stealthInput.value = "";
+              stealthInput.focus();
+            }
           } else {
-            wrapper.style.opacity = "1";
-            wrapper.style.pointerEvents = "auto";
+            if (isHelpOpen) window.toggleHelpMenu();
+            if (localPlayer.shopOpen) window.toggleShop();
+            if (localPlayer.emotionMenuOpen) window.toggleEmotionMenu();
+            if (localPlayer.inventoryOpen) window.toggleInventory();
+
+            modal.classList.remove("hidden");
+            const chatBox = document.getElementById("chat-messages");
+            if (chatBox) chatBox.scrollTop = chatBox.scrollHeight;
+            chatInput.value = "";
+            setTimeout(() => chatInput.focus(), 50);
           }
-          document.exitPointerLock();
-          input.value = "";
-          input.focus();
         } else {
-          wrapper.classList.add("hidden");
-          wrapper.style.opacity = "1";
-          wrapper.style.pointerEvents = "auto";
-          input.value = "";
-          input.blur();
+          modal.classList.add("hidden");
+          chatInput.value = "";
+          chatInput.blur();
+          if (stealthInput) {
+            stealthInput.value = "";
+            stealthInput.blur();
+          }
           isStealthChat = false;
           if (!localPlayer.shopOpen && !localPlayer.emotionMenuOpen && !localPlayer.inventoryOpen && !isHelpOpen && !localPlayer.isDead && !gO) {
             safeLockPointer();
@@ -2100,6 +2318,11 @@ html
           document.getElementById("hud-container").classList.remove("hidden");
           document.getElementById("crosshair").classList.remove("hidden");
           document.getElementById("crosshair").classList.add("flex");
+          if (isMobileMode) {
+            document.getElementById("mobile-controls").classList.remove("hidden");
+          } else {
+            document.getElementById("mobile-controls").classList.add("hidden");
+          }
           startGameSession();
         }, 150);
 
@@ -2641,7 +2864,7 @@ html
       let lobbyHeartbeatTimer = null;
       let lobbyJoinCheckTimer = null;
       let lobbyConnTimeout = null;
-      let lobbyPlayers = new Map(); // id -> { id, name, status, joinedAt, lastSeen }
+      let lobbyPlayers = new Map();
       let browserDirCounts = new Map();
       let hasEnteredLobby = false;
       let myLobbyNum = 1;
@@ -2722,7 +2945,6 @@ html
         });
       }
 
-      // 防止多人同時擠進滿 10 人的大廳：讓最新進來的第 11 人自動切去下一廳
       function checkLobbyOverflow() {
         if (!hasEnteredLobby || lobbyPlayers.size <= LOBBY_MAX_PLAYERS) return false;
         const sortedByAge = Array.from(lobbyPlayers.values()).sort(
@@ -3384,8 +3606,7 @@ html
         isDead: false,
         respawnTimer: 0,
       };
-
-      let localPlayer = P1;
+let localPlayer = P1;
       let remotePlayer = P2;
 
       function startGameSession() {
@@ -3394,12 +3615,12 @@ html
           localPlayer = P1;
           remotePlayer = P2;
           document.getElementById("hud-my-team").innerText = "我的隊伍: 藍隊 (EMU)";
-          document.getElementById("hud-my-team").className = "pixel-font text-[10px] text-blue-400 font-bold drop-shadow-[1px_1px_0_#000]";
+          document.getElementById("hud-my-team").className = "pixel-font text-[9px] md:text-[10px] text-blue-400 font-bold drop-shadow-[1px_1px_0_#000]";
         } else {
           localPlayer = P2;
           remotePlayer = P1;
           document.getElementById("hud-my-team").innerText = "我的隊伍: 橘隊 (WOMBAT)";
-          document.getElementById("hud-my-team").className = "pixel-font text-[10px] text-amber-400 font-bold drop-shadow-[1px_1px_0_#000]";
+          document.getElementById("hud-my-team").className = "pixel-font text-[9px] md:text-[10px] text-amber-400 font-bold drop-shadow-[1px_1px_0_#000]";
         }
         document.getElementById("hud-room-code").innerText = `房號: ${currentRoomId || "------"}`;
 
@@ -3428,6 +3649,7 @@ html
       });
 
       window.addEventListener("click", () => {
+        if (isMobileMode) return;
         if (
           gameSessionStarted &&
           !gO &&
@@ -3456,7 +3678,13 @@ html
         if (localPlayer.inventoryOpen) {
           const modal = document.getElementById("inventory-modal");
           const hotbarEl = document.getElementById("hotbar-slots");
-          if (modal && !modal.contains(e.target) && (!hotbarEl || !hotbarEl.contains(e.target))) {
+          const mobInvBtn = document.getElementById("btn-mobile-inv");
+          if (
+            modal &&
+            !modal.contains(e.target) &&
+            (!hotbarEl || !hotbarEl.contains(e.target)) &&
+            (!mobInvBtn || !mobInvBtn.contains(e.target))
+          ) {
             if (heldItem !== null) {
               const protectedItems = ["sword", "minigun", "rpg", "shield"];
               if (!heldItem.id.startsWith("armor_") && !protectedItems.includes(heldItem.id)) {
@@ -3487,6 +3715,7 @@ html
       });
 
       window.addEventListener("mouseup", (e) => {
+        if (isMobileMode) return;
         if (e.button === 0) {
           isLMBDown = false;
           localPlayer.digTimer = 0;
@@ -3516,18 +3745,18 @@ html
       window.addEventListener("keydown", (e) => {
         if (!gameSessionStarted || gO) return;
 
-        if (e.code === "Enter") {
-          const input = document.getElementById("chat-input");
+        if (e.code === "Enter" || e.key === "Enter") {
+          const input = isStealthChat
+            ? document.getElementById("stealth-chat-input")
+            : document.getElementById("chat-input");
           if (!isChatOpen) {
             toggleChatInput(true, false);
           } else {
-            const text = input.value.trim();
+            const text = input ? input.value.trim() : "";
             if (text.length > 0) {
-              if (isStealthChat) {
-                if (text.startsWith("/")) {
-                  handleCommand(text);
-                }
-              } else {
+              if (text.startsWith("/")) {
+                handleCommand(text);
+              } else if (!isStealthChat) {
                 sendChatMessage(text);
               }
             }
@@ -3536,7 +3765,7 @@ html
           return;
         }
 
-        if (e.code === "Escape" && isChatOpen) {
+        if ((e.code === "Escape" || e.key === "Escape") && isChatOpen) {
           toggleChatInput(false);
           return;
         }
@@ -4129,7 +4358,8 @@ html
           if (isHelpOpen) window.toggleHelpMenu();
           if (localPlayer.emotionMenuOpen) window.toggleEmotionMenu();
           if (localPlayer.inventoryOpen) window.toggleInventory();
-          document.exitPointerLock();
+          if (isChatOpen) toggleChatInput(false);
+          safeExitPointerLock();
           localPlayer.shopTab = "items";
           window.switchShopTab("items");
           sd.classList.remove("hidden");
@@ -4298,7 +4528,8 @@ html
           if (localPlayer.shopOpen) window.toggleShop();
           if (localPlayer.emotionMenuOpen) window.toggleEmotionMenu();
           if (localPlayer.inventoryOpen) window.toggleInventory();
-          document.exitPointerLock();
+          if (isChatOpen) toggleChatInput(false);
+          safeExitPointerLock();
           modal.classList.remove("hidden");
         } else {
           modal.classList.add("hidden");
@@ -4315,7 +4546,8 @@ html
           if (isHelpOpen) window.toggleHelpMenu();
           if (localPlayer.shopOpen) window.toggleShop();
           if (localPlayer.inventoryOpen) window.toggleInventory();
-          document.exitPointerLock();
+          if (isChatOpen) toggleChatInput(false);
+          safeExitPointerLock();
           ed.classList.remove("hidden");
           rEM();
         } else {
@@ -4592,7 +4824,7 @@ html
         const tg = gTB(localPlayer, camera);
         const held = localPlayer.inventory[localPlayer.activeSlot];
 
-        if (tg && tg.hit && gB(tg.x, tg.y, tg.z) === 12) {
+        if (tg && tg.hit && gB(tg.x, tg.y, tg.z) === 12 && !localPlayer.isSneaking) {
           window.toggleShop();
           localPlayer.actionCooldown = 6;
           return;
@@ -5339,6 +5571,12 @@ html
         p.isDead = false;
         p.deathTicks = 0;
         p.respawnTimer = 0;
+        p.blindnessTimer = 0;
+        p.minerFatigueTimer = 0;
+        p.speedBoostTimer = 0;
+        p.jumpBoostTimer = 0;
+        p.invisTimer = 0;
+        p.revealedTimer = 0;
 
         if (p === localPlayer) {
           const ds = document.getElementById("death-screen");
@@ -5372,7 +5610,7 @@ html
 
       function eGm(name, avatar, desc) {
         gO = true;
-        document.exitPointerLock();
+        safeExitPointerLock();
         document.getElementById("winner-title").innerText = `${name} 獲得了勝利！`;
         document.getElementById("winner-avatar").innerText = avatar;
         document.getElementById("winner-desc").innerText = desc;
@@ -6090,7 +6328,8 @@ html
         scene.add(sunMesh);
 
         const cm = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.88, depthWrite: false });
-        for (let i = 0; i < 20; i++) {
+        const cloudCount = isHardwareTouch ? 10 : 20;
+        for (let i = 0; i < cloudCount; i++) {
           const cg = new THREE.Group();
           const bc = Math.floor(Math.random() * 3) + 2;
           for (let b = 0; b < bc; b++) {
@@ -6123,14 +6362,17 @@ html
 
       function iEng() {
         const w = window.innerWidth, h = window.innerHeight;
-        renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+        renderer = new THREE.WebGLRenderer({ antialias: !isHardwareTouch, powerPreference: "high-performance" });
         renderer.setSize(w, h);
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setPixelRatio(isHardwareTouch ? 1 : Math.min(window.devicePixelRatio, 2));
         document.getElementById("canvas-container").appendChild(renderer.domElement);
 
         scene = new THREE.Scene();
         scene.background = new THREE.Color(0xa5c9ff);
-        scene.fog = new THREE.FogExp2(0xa5c9ff, 0.007);
+        window._normalFog = new THREE.FogExp2(0xa5c9ff, 0.007);
+        window._blindFog = new THREE.Fog(0x000000, 2.0, 7.0);
+        window._wasBlind = false;
+        scene.fog = window._normalFog;
 
         camera = new THREE.PerspectiveCamera(70, w / h, 0.1, 160);
         P1.fpHandGroup = new THREE.Group();
@@ -6199,7 +6441,6 @@ html
         requestAnimationFrame(gameLoop);
         if (gO) return;
 
-        // 大廳背景遮罩蓋住時暫停 3D 渲染，避免背景 60FPS 空轉導致卡頓
         if (!gameSessionStarted) {
           lTm = performance.now();
           return;
@@ -6680,6 +6921,24 @@ html
           highlightBox.visible = false;
         }
 
+        // 失明效果更新：僅能看見前方一點點，周圍與遠處變黑
+        const isBlindNow = localPlayer.blindnessTimer > 0 && !localPlayer.isDead;
+        if (window._wasBlind !== isBlindNow) {
+          window._wasBlind = isBlindNow;
+          const blindEl = document.getElementById("blindness-overlay");
+          if (isBlindNow) {
+            scene.background.setHex(0x000000);
+            scene.fog = window._blindFog;
+            if (sunMesh) sunMesh.visible = false;
+            if (blindEl) blindEl.classList.remove("hidden");
+          } else {
+            scene.background.setHex(0xa5c9ff);
+            scene.fog = window._normalFog;
+            if (sunMesh) sunMesh.visible = true;
+            if (blindEl) blindEl.classList.add("hidden");
+          }
+        }
+
         uEHUD(localPlayer);
         renderer.render(scene, camera);
       }
@@ -6895,6 +7154,10 @@ html
       window.handleHotbarClick = function (index) {
         if (localPlayer.inventoryOpen) {
           window.handleSlotClick(index);
+        } else if (!localPlayer.isDead) {
+          localPlayer.activeSlot = index;
+          renderInventoryUI();
+          uPHI(localPlayer);
         }
       };
 
@@ -7014,14 +7277,37 @@ html
         const el = document.getElementById("floating-drag-item");
         const img = document.getElementById("floating-item-img");
         const count = document.getElementById("floating-item-count");
+        const mobInd = document.getElementById("mobile-held-indicator");
+        const mobImg = document.getElementById("mobile-held-img");
+        const mobCnt = document.getElementById("mobile-held-count");
+
         if (heldItem) {
-          el.classList.remove("hidden");
-          el.classList.add("flex");
-          img.src = getItemIcon(heldItem);
-          count.innerText = heldItem.count > 1 ? heldItem.count : "";
+          const iconSrc = getItemIcon(heldItem);
+          const cntText = heldItem.count > 1 ? `x${heldItem.count}` : "";
+          if (!isMobileMode && el) {
+            el.classList.remove("hidden");
+            el.classList.add("flex");
+            img.src = iconSrc;
+            count.innerText = heldItem.count > 1 ? heldItem.count : "";
+          } else if (el) {
+            el.classList.add("hidden");
+            el.classList.remove("flex");
+          }
+          if (isMobileMode && mobInd) {
+            mobInd.classList.remove("hidden");
+            mobImg.src = iconSrc;
+            mobCnt.innerText = cntText;
+          } else if (mobInd) {
+            mobInd.classList.add("hidden");
+          }
         } else {
-          el.classList.add("hidden");
-          el.classList.remove("flex");
+          if (el) {
+            el.classList.add("hidden");
+            el.classList.remove("flex");
+          }
+          if (mobInd) {
+            mobInd.classList.add("hidden");
+          }
         }
       }
 
@@ -7032,7 +7318,8 @@ html
           if (isHelpOpen) window.toggleHelpMenu();
           if (localPlayer.shopOpen) window.toggleShop();
           if (localPlayer.emotionMenuOpen) window.toggleEmotionMenu();
-          document.exitPointerLock();
+          if (isChatOpen) toggleChatInput(false);
+          safeExitPointerLock();
           modal.classList.remove("hidden");
           renderInventoryUI();
           initPreview3D();
@@ -7061,7 +7348,7 @@ html
       window.addEventListener("mousemove", (e) => {
         if (!localPlayer.inventoryOpen) return;
 
-        if (heldItem) {
+        if (heldItem && !isMobileMode) {
           const el = document.getElementById("floating-drag-item");
           if (el) {
             el.style.left = `${e.clientX}px`;
@@ -7135,11 +7422,27 @@ html
         isLMBDown = false;
         isRMBDown = false;
         for (let k in ky) ky[k] = false;
+        if (window.resetMobileSneakUI) window.resetMobileSneakUI();
+
+        window._wasBlind = false;
+        if (scene) {
+          scene.background.setHex(0xa5c9ff);
+          if (window._normalFog) scene.fog = window._normalFog;
+        }
+        if (sunMesh) sunMesh.visible = true;
+        const blindEl = document.getElementById("blindness-overlay");
+        if (blindEl) blindEl.classList.add("hidden");
 
         if (isChatOpen) toggleChatInput(false);
         const chatBox = document.getElementById("chat-messages");
         if (chatBox) {
-          chatBox.innerHTML = `<div class="text-yellow-300 font-bold">[系統] 歡迎來到空島對戰！按 [Enter] 打開聊天框發送訊息。</div>`;
+          chatBox.innerHTML = `<div class="text-yellow-300 font-bold">[系統] 歡迎來到空島對戰！點擊聊天室或按 [Enter] 發送訊息。</div>`;
+        }
+        chatToastList.length = 0;
+        const toastEl = document.getElementById("chat-toast");
+        if (toastEl) {
+          toastEl.innerHTML = "";
+          toastEl.classList.add("hidden");
         }
 
         heldItem = null;
@@ -7152,7 +7455,7 @@ html
           s.lastText = "";
         });
 
-        document.exitPointerLock();
+        safeExitPointerLock();
 
         cleanupQM();
         window.leavePublicLobby(false);
@@ -7199,6 +7502,7 @@ html
         document.getElementById("victory-screen").classList.add("hidden");
         document.getElementById("death-screen").classList.add("hidden");
         document.getElementById("hud-container").classList.add("hidden");
+        document.getElementById("mobile-controls").classList.add("hidden");
         document.getElementById("crosshair").classList.add("hidden");
         document.getElementById("crosshair").classList.remove("flex");
         document.getElementById("weapon-hud").classList.add("hidden");
@@ -7220,7 +7524,328 @@ html
         document.getElementById("host-info").classList.add("hidden");
       };
 
+      /* --- 手機觸控控制系統 (左下移動圓盤 + 右下四鍵圓盤 + 空白處觸控 / 支援電腦滑鼠模擬) --- */
+      function isAimingAtEnemy(maxDist = 4.2) {
+        if (!remotePlayer || remotePlayer.isDead || gO) return { hit: false, dist: Infinity };
+        const camDir = new THREE.Vector3();
+        camera.getWorldDirection(camDir);
+        const myEyeY = localPlayer.y + (localPlayer.isSneaking ? 1.0 : 1.3);
+        const enemyCenter = new THREE.Vector3(remotePlayer.x, remotePlayer.y + 0.7, remotePlayer.z);
+        const toEnemy = new THREE.Vector3().subVectors(enemyCenter, new THREE.Vector3(localPlayer.x, myEyeY, localPlayer.z));
+        const dist3D = toEnemy.length();
+        toEnemy.normalize();
+        const aimDot = camDir.dot(toEnemy);
+        return { hit: dist3D < maxDist && aimDot > 0.65, dist: dist3D };
+      }
+
+      function handleMobileTapAction() {
+        if (localPlayer.isDead || localPlayer.shopOpen || localPlayer.emotionMenuOpen || localPlayer.inventoryOpen || isHelpOpen || isChatOpen || gO) return;
+        const held = localPlayer.inventory ? localPlayer.inventory[localPlayer.activeSlot] : null;
+        const tg = gTB(localPlayer, camera);
+        const enemyHit = isAimingAtEnemy(4.2);
+
+        if (held && held.id === "rpg") {
+          handleLMBAction();
+          return;
+        }
+
+        if (held && held.id === "minigun") {
+          if (!localPlayer.minigunOverheated) {
+            localPlayer.minigunLastFire = 0;
+            isLMBDown = true;
+            setTimeout(() => { isLMBDown = false; }, 110);
+          }
+          return;
+        }
+
+        if (enemyHit.hit) {
+          const eyeY = localPlayer.y + (localPlayer.isSneaking ? 1.0 : 1.3);
+          const blockDist = (tg && tg.hit) ? Math.hypot(tg.x + 0.5 - localPlayer.x, tg.y + 0.5 - eyeY, tg.z + 0.5 - localPlayer.z) : Infinity;
+          if (enemyHit.dist <= blockDist + 0.35) {
+            handleLMBAction();
+            return;
+          }
+        }
+
+        if (tg && tg.hit) {
+          const bt = gB(tg.x, tg.y, tg.z);
+          const isBed = bt === 10 || bt === 11 || bt === 20 || bt === 21;
+          const isShopBlock = bt === 12;
+          const isDoor = bt >= 16 && bt <= 19;
+
+          if (!localPlayer.isSneaking) {
+            if (isShopBlock || isDoor) {
+              handleRMBAction();
+              return;
+            }
+            if (isBed) {
+              if (!held || (held.id !== "wool" && held.id !== "tnt")) {
+                handleLMBAction();
+              }
+              return;
+            }
+          }
+        }
+
+        if (held && ["wool", "tnt", "golden_apple", "invis_potion", "jump_potion", "speed_potion", "ender_pearl", "fireball"].includes(held.id)) {
+          handleRMBAction();
+          return;
+        }
+
+        handleLMBAction();
+      }
+
+      function stopMobileMining() {
+        isLMBDown = false;
+        localPlayer.digTimer = 0;
+        localPlayer.digTarget = null;
+        if (localPlayer.breakOverlay) localPlayer.breakOverlay.visible = false;
+        if (window.blueBedHeadMesh) window.blueBedHeadMesh.position.x = 65.5;
+        if (window.orangeBedHeadMesh) window.orangeBedHeadMesh.position.x = 65.5;
+        if (window.blueBedFootMesh) window.blueBedFootMesh.position.x = 65.5;
+        if (window.orangeBedFootMesh) window.orangeBedFootMesh.position.x = 65.5;
+      }
+
+      (function initMobileControls() {
+        const lookArea = document.getElementById("touch-look-area");
+        const joy = document.getElementById("mobile-joystick");
+        const knob = document.getElementById("mobile-joystick-knob");
+        const btnSneak = document.getElementById("btn-mobile-sneak");
+        const btnJump = document.getElementById("btn-mobile-jump");
+        const btnDrop = document.getElementById("btn-mobile-drop");
+        if (!lookArea || !joy) return;
+
+        let joyPointerId = null;
+        let jumpPointerId = null;
+        let sneakToggle = false;
+        let lastJumpTap = 0;
+
+        let lookPointerId = null;
+        let touchStartX = 0, touchStartY = 0;
+        let lastLookX = 0, lastLookY = 0;
+        let hasMoved = false;
+        let isHoldMining = false;
+        let holdMineTimer = null;
+
+        function updateJoystick(clientX, clientY) {
+          const rect = joy.getBoundingClientRect();
+          const cx = rect.left + rect.width / 2;
+          const cy = rect.top + rect.height / 2;
+          const maxR = rect.width / 2 - 14;
+
+          let dx = clientX - cx;
+          let dy = clientY - cy;
+          const dist = Math.hypot(dx, dy);
+          if (dist > maxR) {
+            dx = (dx / dist) * maxR;
+            dy = (dy / dist) * maxR;
+          }
+          knob.style.transform = `translate(${dx}px, ${dy}px)`;
+
+          const nx = dx / maxR;
+          const ny = dy / maxR;
+          ky["KeyW"] = ny < -0.28;
+          ky["KeyS"] = ny > 0.28;
+          ky["KeyA"] = nx < -0.28;
+          ky["KeyD"] = nx > 0.28;
+        }
+
+        function resetJoystick() {
+          joyPointerId = null;
+          knob.style.transform = "translate(0px, 0px)";
+          ky["KeyW"] = ky["KeyS"] = ky["KeyA"] = ky["KeyD"] = false;
+        }
+
+        window.resetMobileSneakUI = function () {
+          sneakToggle = false;
+          ky["KeyC"] = false;
+          btnSneak.style.backgroundColor = "rgba(0, 0, 0, 0.7)";
+          btnSneak.style.borderColor = "rgba(255,255,255,0.5)";
+          resetJoystick();
+          jumpPointerId = null;
+          ky["Space"] = false;
+          if (holdMineTimer) {
+            clearTimeout(holdMineTimer);
+            holdMineTimer = null;
+          }
+          lookPointerId = null;
+          isHoldMining = false;
+          hasMoved = false;
+        };
+
+        // 1. 左下獨立移動圓盤 (手指 / 電腦滑鼠皆可拖曳)
+        joy.addEventListener("pointerdown", (e) => {
+          if (e.pointerType === "mouse" && e.button !== 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (joyPointerId === null) {
+            joyPointerId = e.pointerId;
+            updateJoystick(e.clientX, e.clientY);
+          }
+        });
+
+        // 2. 右下圓盤上方：Q 丟棄
+        btnDrop.addEventListener("pointerdown", (e) => {
+          if (e.pointerType === "mouse" && e.button !== 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (!localPlayer.isDead) dropItemFromSlot(localPlayer, localPlayer.activeSlot, false);
+        });
+
+        // 3. 右下圓盤右方：C 潛行切換
+        btnSneak.addEventListener("pointerdown", (e) => {
+          if (e.pointerType === "mouse" && e.button !== 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          sneakToggle = !sneakToggle;
+          ky["KeyC"] = sneakToggle;
+          btnSneak.style.backgroundColor = sneakToggle ? "rgba(234, 179, 8, 0.85)" : "rgba(0, 0, 0, 0.7)";
+          btnSneak.style.borderColor = sneakToggle ? "#fde047" : "rgba(255,255,255,0.5)";
+        });
+
+        // 4. 右下圓盤下方：Space 跳躍 (雙擊切換飛行)
+        btnJump.addEventListener("pointerdown", (e) => {
+          if (e.pointerType === "mouse" && e.button !== 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          jumpPointerId = e.pointerId;
+          const now = performance.now();
+          if (localPlayer.canFly && now - lastJumpTap < 300) {
+            localPlayer.isFlying = !localPlayer.isFlying;
+            if (localPlayer.isFlying) localPlayer.vy = 0;
+            lastJumpTap = 0;
+          } else {
+            lastJumpTap = now;
+          }
+          ky["Space"] = true;
+        });
+
+        // 5. 空白處：點一下攻擊/互動/放方塊；長按啟動挖掘(啟動後滑動可邊動邊挖)；直接滑動轉視角
+        lookArea.addEventListener("pointerdown", (e) => {
+          if (e.pointerType === "mouse" && e.button !== 0) return;
+          if (localPlayer.isDead || localPlayer.shopOpen || localPlayer.inventoryOpen || localPlayer.emotionMenuOpen || isHelpOpen || isChatOpen) return;
+          e.preventDefault();
+          if (lookPointerId === null) {
+            lookPointerId = e.pointerId;
+            touchStartX = lastLookX = e.clientX;
+            touchStartY = lastLookY = e.clientY;
+            hasMoved = false;
+            isHoldMining = false;
+
+            if (holdMineTimer) clearTimeout(holdMineTimer);
+            holdMineTimer = setTimeout(() => {
+              if (lookPointerId !== null && !hasMoved) {
+                isHoldMining = true;
+                isLMBDown = true;
+                const held = localPlayer.inventory ? localPlayer.inventory[localPlayer.activeSlot] : null;
+                if (held && held.id === "rpg") handleLMBAction();
+              }
+            }, 220);
+          }
+        });
+
+        window.addEventListener("pointermove", (e) => {
+          if (!isMobileMode) return;
+
+          if (e.pointerId === joyPointerId) {
+            updateJoystick(e.clientX, e.clientY);
+          }
+
+          if (e.pointerId === lookPointerId) {
+            if (localPlayer.isDead || localPlayer.shopOpen || localPlayer.inventoryOpen || localPlayer.emotionMenuOpen || isHelpOpen || isChatOpen) return;
+            const totalMove = Math.hypot(e.clientX - touchStartX, e.clientY - touchStartY);
+
+            if (!isHoldMining && totalMove > 12) {
+              hasMoved = true;
+              if (holdMineTimer) {
+                clearTimeout(holdMineTimer);
+                holdMineTimer = null;
+              }
+            }
+
+            if (hasMoved || isHoldMining) {
+              const dx = e.clientX - lastLookX;
+              const dy = e.clientY - lastLookY;
+              const sens = e.pointerType === "mouse" ? 0.0035 : 0.005;
+              localPlayer.yaw -= dx * sens;
+              localPlayer.pitch = Math.max(-Math.PI / 2.05, Math.min(Math.PI / 2.05, localPlayer.pitch - dy * sens));
+              if (localPlayer.mesh) localPlayer.mesh.rotation.y = localPlayer.yaw;
+            }
+
+            lastLookX = e.clientX;
+            lastLookY = e.clientY;
+          }
+        });
+
+        const endPointer = (e) => {
+          if (e.pointerId === joyPointerId) {
+            resetJoystick();
+          }
+          if (e.pointerId === jumpPointerId) {
+            jumpPointerId = null;
+            ky["Space"] = false;
+          }
+          if (e.pointerId === lookPointerId) {
+            if (holdMineTimer) {
+              clearTimeout(holdMineTimer);
+              holdMineTimer = null;
+            }
+            if (isHoldMining) {
+              stopMobileMining();
+            } else if (!hasMoved) {
+              handleMobileTapAction();
+            }
+            lookPointerId = null;
+            isHoldMining = false;
+            hasMoved = false;
+          }
+        };
+
+        window.addEventListener("pointerup", endPointer);
+        window.addEventListener("pointercancel", endPointer);
+      })();
+
+      window.setControlMode = function (mode) {
+        isMobileMode = (mode === "mobile");
+        try { localStorage.setItem("bw_control_mode", mode); } catch (e) {}
+
+        const pcBtn = document.getElementById("btn-mode-pc");
+        const mobBtn = document.getElementById("btn-mode-mobile");
+        const helpLabel = document.getElementById("help-current-mode");
+
+        if (pcBtn && mobBtn) {
+          if (isMobileMode) {
+            pcBtn.className = "mc-btn py-1.5 px-2 text-[9px] bg-gray-400 text-gray-800 opacity-70";
+            mobBtn.className = "mc-btn py-1.5 px-2 text-[9px] bg-emerald-300 text-emerald-950 outline outline-2 outline-yellow-300 font-bold";
+          } else {
+            pcBtn.className = "mc-btn py-1.5 px-2 text-[9px] bg-blue-300 text-blue-950 outline outline-2 outline-yellow-300 font-bold";
+            mobBtn.className = "mc-btn py-1.5 px-2 text-[9px] bg-gray-400 text-gray-800 opacity-70";
+          }
+        }
+        if (helpLabel) {
+          helpLabel.innerText = isMobileMode ? "手機版 📱" : "電腦版 💻";
+        }
+
+        for (let k in ky) ky[k] = false;
+        isLMBDown = false;
+        stopMobileMining();
+        if (window.resetMobileSneakUI) window.resetMobileSneakUI();
+
+        const mobControls = document.getElementById("mobile-controls");
+        if (mobControls && gameSessionStarted) {
+          if (isMobileMode) {
+            mobControls.classList.remove("hidden");
+            safeExitPointerLock();
+          } else {
+            mobControls.classList.add("hidden");
+          }
+        }
+
+        updateFloatingDragItem();
+      };
+
       window.onload = function () {
+        window.setControlMode(isMobileMode ? "mobile" : "pc");
         iEng();
         gameLoop();
 
